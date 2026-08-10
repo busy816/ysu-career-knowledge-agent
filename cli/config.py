@@ -2,11 +2,11 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Literal, Optional, Tuple
 
-from pydantic import BaseModel, Field, ValidationError, model_validator
-from prompts.loader import load_prompt
 import yaml
+from pydantic import BaseModel, Field, ValidationError, model_validator
 
 from evals.rubrics import default_openai_evals_graders
+from prompts.loader import load_prompt
 
 
 def _resolve_prompt_references(data: Any) -> Any:
@@ -212,6 +212,12 @@ class QueryConfig(BaseModel):
     citations: CitationsConfig = Field(default_factory=CitationsConfig)
 
 
+class CareerPolicyConfig(BaseModel):
+    enabled: bool = False
+    minimum_score: float = Field(default=0.25, ge=0.0, le=1.0)
+    require_official_for_high_risk: bool = True
+
+
 def _default_system_prompt() -> str:
     try:
         return load_prompt("system/assistant.md")
@@ -342,6 +348,7 @@ class RootConfig(BaseModel):
     embeddings: EmbeddingsConfig = Field(default_factory=EmbeddingsConfig)
     vector_store: VectorStoreConfig = Field(default_factory=VectorStoreConfig)
     query: QueryConfig = Field(default_factory=QueryConfig)
+    career_policy: CareerPolicyConfig = Field(default_factory=CareerPolicyConfig)
     synthesis: SynthesisConfig = Field(default_factory=SynthesisConfig)
     app: AppConfig = Field(default_factory=AppConfig)
     evals: EvalsConfig = Field(default_factory=EvalsConfig)

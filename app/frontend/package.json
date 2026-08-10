@@ -1,13 +1,13 @@
 {
-  "name": "openai-answer-engine-frontend",
-  "version": "0.1.0",
+  "name": "ysu-career-knowledge-agent-frontend",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "lint": "eslint . --ext ts,tsx"
+    "lint": "eslint ."
   },
   "engines": {
     "node": ">=18.18",

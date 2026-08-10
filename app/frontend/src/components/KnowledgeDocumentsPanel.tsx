@@ -36,14 +36,14 @@ export function KnowledgeDocumentsPanel({
         <div className="flex items-start justify-between gap-4">
           <div>
             <h2 className="text-xl font-semibold text-slate-800 dark:text-slate-100">
-              Knowledge library
+              证据资料库
             </h2>
             <p className="mt-2 max-w-2xl text-sm text-slate-600 dark:text-slate-300">
-              Browse your configured knowledge sources. Documents cited in the latest assistant response are highlighted.
+              浏览已配置资料；最近一次回答引用的文件会高亮显示。
             </p>
           </div>
           <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-medium uppercase tracking-wide text-slate-600 dark:bg-slate-800/70 dark:text-slate-300">
-            {loadingDocuments ? "Loading…" : `${documents.length} files`}
+            {loadingDocuments ? "加载中…" : `${documents.length} 份资料`}
           </span>
         </div>
         <p className="mt-4 text-xs font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">
@@ -66,7 +66,7 @@ export function KnowledgeDocumentsPanel({
 
       {citations.length > 0 ? (
         <aside className="border-t border-slate-200/60 bg-slate-50/60 px-6 py-4 text-sm text-slate-600 dark:border-slate-800/60 dark:bg-slate-900/80 dark:text-slate-300">
-          <p className="font-medium text-slate-700 dark:text-slate-200">Latest sources</p>
+          <p className="font-medium text-slate-700 dark:text-slate-200">最近引用来源</p>
           <ul className="mt-2 space-y-1">
             {citations.map((citation) => (
               <li
@@ -98,15 +98,15 @@ function getStatusMessage({
   activeCount: number;
 }) {
   if (loadingCitations) {
-    return "Updating citations…";
+    return "正在更新引用…";
   }
   if (citationsError) {
     return citationsError;
   }
   if (activeCount > 0) {
-    return `${activeCount} source${activeCount === 1 ? "" : "s"} cited in the latest response.`;
+    return `最近回答引用了 ${activeCount} 份资料。`;
   }
-  return "No sources cited yet.";
+  return "尚未产生引用。";
 }
 
 function DocumentGrid({
@@ -123,7 +123,7 @@ function DocumentGrid({
   if (loading) {
     return (
       <div className="grid h-full place-items-center bg-gradient-to-br from-slate-50/70 via-white to-slate-100/80 text-slate-500 dark:from-slate-900/40 dark:via-slate-900/20 dark:to-slate-900/60">
-        <span className="text-sm font-medium">Loading documents…</span>
+        <span className="text-sm font-medium">正在加载资料…</span>
       </div>
     );
   }
@@ -131,7 +131,7 @@ function DocumentGrid({
   if (documents.length === 0) {
     return (
       <div className="grid h-full place-items-center bg-slate-50/50 text-sm text-slate-500 dark:bg-slate-900/40 dark:text-slate-400">
-        No documents available.
+        暂无可用资料。
       </div>
     );
   }
@@ -200,7 +200,7 @@ function DocumentGrid({
                     : "bg-slate-100 text-slate-600 dark:bg-slate-800/60 dark:text-slate-300",
                 )}
               >
-                {active ? "Cited in latest response" : "Not yet cited"}
+                {active ? "最近回答已引用" : "尚未引用"}
               </span>
             </button>
           );
@@ -213,7 +213,7 @@ function DocumentGrid({
 function ErrorState({ message }: { message: string }) {
   return (
     <div className="flex h-full flex-col items-center justify-center gap-3 bg-red-50/70 px-6 text-center text-sm text-red-600 dark:bg-red-950/40 dark:text-red-300">
-      <span className="font-semibold">Unable to load documents</span>
+      <span className="font-semibold">无法加载资料</span>
       <span>{message}</span>
     </div>
   );

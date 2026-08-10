@@ -1,11 +1,85 @@
-# OpenAI Knowledge Retrieval
+# YSU Career Knowledge Agent
 
 ![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.111+-009688.svg)
 ![MIT License](https://img.shields.io/badge/license-MIT-green.svg)
 
-Config-first RAG starter kit that pairs OpenAI File Search, Chatkit, and Evals with a
-pluggable ingestion, retrieval, and evaluation toolkit.
+面向高校就业与课程资料的证据优先 RAG 应用。项目在 OpenAI Knowledge Retrieval
+starter kit 的基础上进行二次开发，增加中文业务配置、来源权威性分级、资料生效/失效
+检查、高风险问题官方来源门槛、中文界面和对应自动测试。
+
+> `data/ysu_demo` 全部是虚构演示数据，不代表燕山大学真实政策或流程。接入真实资料时
+> 必须保留来源链接、生效日期和失效日期，并遵守公开授权与隐私要求。
+
+## 本项目的原创改动
+
+- **来源策略**：将资料分为 `official / department / reference / community`，避免仅凭向量
+  相似度把学生分享排在正式通知之前。
+- **时效检查**：解析 Markdown front matter 中的 `effective_date` 与 `expires_at`，过期或
+  尚未生效的资料不会进入回答上下文。
+- **高风险拒答**：就业协议、解约、档案等问题必须至少检索到一条当前有效的官方来源，
+  否则返回空证据，由上层提示人工确认。
+- **可解释排序**：保留检索分数，并结合来源权威度生成 `policy_score`，方便审计与测试。
+- **场景化体验**：提供燕大生涯智库中文界面、演示问题和本地 Qdrant 配置。
+- **自动测试**：覆盖风险分类、过期来源、官方来源门槛、元数据解析和配置加载。
+
+核心新增代码位于 `domain/source_policy.py`、`ingestion/source_metadata.py` 和
+`configs/ysu-career.qdrant.yaml`。
+
+## 架构与一次查询的流程
+
+```mermaid
+flowchart LR
+    A[Markdown / PDF / DOCX] --> B[解析来源与有效期]
+    B --> C[混合分块与向量化]
+    C --> D[(Qdrant)]
+    Q[用户问题] --> E[向量检索]
+    D --> E
+    E --> F[相似度过滤]
+    F --> G[来源权威性与时效策略]
+    G --> H{高风险问题有有效官方来源?}
+    H -- 是 --> I[带引用生成答案]
+    H -- 否 --> J[拒绝给出确定结论并建议人工确认]
+```
+
+这里没有为了“显得复杂”而强行加入多 Agent。这个场景的主链路是确定的摄取、检索、过滤、
+生成流程，普通管道更容易测试和解释；当以后确实需要多个可中断步骤、人工审批或复杂状态恢复时，
+再引入 LangGraph 等工作流框架。
+
+## 可复现验证
+
+| 检查项 | 命令 | 当前结果 |
+| --- | --- | --- |
+| 领域策略与配置 | `pytest -q tests` | 10 passed |
+| 后端引用处理 | `pytest -q app/backend/tests` | 2 passed |
+| 前端静态检查 | `npm run lint` | passed |
+| 前端生产构建 | `npm run build` | passed |
+| 前端依赖审计 | `npm audit` | 0 vulnerabilities |
+
+GitHub Actions 会在每次提交与 Pull Request 上重复执行这些检查。演示评测集位于
+`evals/datasets/ysu_career_demo.jsonl`；它用于验证数据格式和评测链路，不等同于真实业务效果。
+
+## 燕大演示配置快速开始
+
+```powershell
+py -3.11 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -e ".[dev]"
+$env:RAG_CONFIG="configs/ysu-career.qdrant.yaml"
+$env:OPENAI_API_KEY="你的 API Key"
+docker compose -f docker/docker-compose.qdrant.yaml up -d
+rag ingest --config configs/ysu-career.qdrant.yaml
+uvicorn app.backend.app.main:app --reload
+```
+
+前端在 `app/frontend` 目录执行 `npm ci` 与 `npm run dev`，然后访问
+<http://localhost:5172>。运行领域测试：`pytest -q tests`。
+
+## 上游项目与许可证
+
+本项目基于 [openai/openai-knowledge-retrieval](https://github.com/openai/openai-knowledge-retrieval)
+修改，保留原 MIT License 与版权声明。原项目提供可插拔摄取、OpenAI File Search/Qdrant、
+ChatKit 和评测骨架；上述“原创改动”由本项目新增。更完整的上游使用说明保留在下文。
 
 ![Knowledge retrieval UI preview](docs/ui-preview.svg)
 

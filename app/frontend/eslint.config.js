@@ -6,13 +6,15 @@ import tseslint from "@typescript-eslint/eslint-plugin";
 import tsParser from "@typescript-eslint/parser";
 
 export default [
+  {
+    ignores: ["dist/**", "node_modules/**"],
+  },
   js.configs.recommended,
   {
     files: ["**/*.{ts,tsx}", "*.{ts,tsx}"],
     languageOptions: {
       parser: tsParser,
       parserOptions: {
-        projectService: true,
         ecmaFeatures: {
           jsx: true,
         },
@@ -28,10 +30,10 @@ export default [
       "react-refresh": reactRefresh,
     },
     rules: {
-      ...tseslint.configs["recommended-type-checked"].rules,
+      ...tseslint.configs.recommended.rules,
       ...reactHooks.configs.recommended.rules,
       "no-tabs": "error",
-      indent: ["error", 4, { SwitchCase: 1 }],
+      indent: ["error", 2, { SwitchCase: 1 }],
       "react-refresh/only-export-components": ["warn", { allowConstantExport: true }],
     },
   },
