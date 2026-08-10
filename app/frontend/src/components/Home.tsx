@@ -36,8 +36,8 @@ export default function Home({ scheme, onThemeChange }: HomeProps) {
   const containerClass = clsx(
     "min-h-screen bg-gradient-to-br transition-colors duration-300",
     scheme === "dark"
-      ? "from-slate-950 via-slate-950 to-slate-900 text-slate-100"
-      : "from-slate-100 via-white to-slate-200 text-slate-900",
+      ? "from-slate-950 via-emerald-950/70 to-slate-900 text-slate-100"
+      : "from-emerald-50 via-white to-amber-50 text-slate-900",
   );
 
   const handleDocumentSelect = useCallback((document: KnowledgeDocument) => {
@@ -61,15 +61,27 @@ export default function Home({ scheme, onThemeChange }: HomeProps) {
       <div className="mx-auto flex min-h-screen w-full max-w-6xl flex-col gap-8 px-6 py-8 lg:h-screen lg:max-h-screen lg:py-10">
         <header className="flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
           <div className="space-y-3">
-            <p className="text-sm uppercase tracking-[0.2em] text-slate-500 dark:text-slate-400">
-              Knowledge Retrieval
+            <p className="text-sm font-semibold uppercase tracking-[0.24em] text-emerald-700 dark:text-emerald-300">
+              YSU Career Intelligence
             </p>
             <h1 className="text-3xl font-semibold sm:text-4xl">
-              Explore your knowledge library
+              燕大生涯智库 Agent
             </h1>
             <p className="max-w-3xl text-sm text-slate-600 dark:text-slate-300">
-              Ask questions about the documents you ingested. The assistant runs the retrieval pipeline, grounds the answer in matching snippets, and cites every statement so you can inspect the source.
+              面向就业与课程资料的证据优先助手。系统会检索有效资料、检查来源时效，
+              并在回答中保留可核验引用；证据不足时会明确拒答或建议人工确认。
             </p>
+            <div className="flex flex-wrap gap-2 pt-1 text-xs font-medium">
+              <span className="rounded-full bg-emerald-100 px-3 py-1 text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-100">
+                来源分级
+              </span>
+              <span className="rounded-full bg-amber-100 px-3 py-1 text-amber-800 dark:bg-amber-900/60 dark:text-amber-100">
+                时效检查
+              </span>
+              <span className="rounded-full bg-sky-100 px-3 py-1 text-sky-800 dark:bg-sky-900/60 dark:text-sky-100">
+                引用可追溯
+              </span>
+            </div>
           </div>
           <ThemeToggle value={scheme} onChange={onThemeChange} />
         </header>

@@ -1,21 +1,22 @@
 from __future__ import annotations
 
-import math
 import json
+import math
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
+
 from rich import print as rprint
 
 from cli.config import RootConfig
 from cli.env_utils import build_openai_client
-from models.synthesis import synthesize_openai_file_search, chat_with_tools
+from domain.source_policy import apply_source_policy
+from models.synthesis import chat_with_tools, synthesize_openai_file_search
 from prompts.loader import load_prompt
 from retrieval.citations import extract_spans
 from retrieval.expansion import expand_queries, generate_hyde_documents
 from retrieval.filter import apply_similarity_filter
 from retrieval.reranker import rerank_with_cross_encoder
 from stores.custom_qdrant import QdrantStore
-
 
 RetrieveLogger = Callable[[str], None]
 
@@ -153,6 +154,21 @@ def retrieve_custom_chunks(
         query=query,
         hits=hits_all,
     )
+
+    policy_cfg = getattr(cfg, "career_policy", None)
+    if policy_cfg and policy_cfg.enabled:
+        hits_all, decision = apply_source_policy(
+            query,
+            hits_all,
+            minimum_score=policy_cfg.minimum_score,
+            require_official_for_high_risk=policy_cfg.require_official_for_high_risk,
+        )
+        log(
+            "[dim]Career evidence policy[/dim]: "
+            f"answerable={decision.answerable} risk={decision.risk_level} "
+            f"accepted={decision.accepted_count} official={decision.official_count} "
+            f"reason={decision.reason}"
+        )
 
     hits_all = _dedupe_by_text(hits_all)
     packed = _pack_context(cfg, hits_all)

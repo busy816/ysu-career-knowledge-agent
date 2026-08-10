@@ -14,6 +14,7 @@ from cli.config import RootConfig
 from cli.env_utils import build_openai_client
 from ingestion.types import RawDocument, Page, ChunkRecord
 from ingestion.custom_chunker_runner import run_custom_chunker
+from ingestion.source_metadata import extract_source_metadata
 from stores.base import Chunk
 from stores.base import make_store_from_config
 from stores.openai_file_search import OpenAIFileSearchStore
@@ -82,6 +83,8 @@ def load_docs(
             text = _read_text_file(str(path))
             pages = [Page(number=1, text=text)]
         doc_id = hashlib.sha1(str(path).encode()).hexdigest()
+        metadata = {"path": str(path)}
+        metadata.update(extract_source_metadata(path, text))
         docs.append(
             RawDocument(
                 doc_id=doc_id,
@@ -89,7 +92,7 @@ def load_docs(
                 path=str(path),
                 pages=pages,
                 text=text,
-                metadata={"path": str(path)},
+                metadata=metadata,
             )
         )
     return docs
@@ -296,6 +299,15 @@ def run_ingestion(cfg: RootConfig) -> str | None:
                     d, cfg.chunking.target_token_range, cfg.chunking.overlap_tokens
                 )
             )
+
+    document_metadata = {document.doc_id: document.metadata for document in docs}
+    configured_metadata = dict(cfg.chunking.metadata.add)
+    for chunk in chunks:
+        chunk.metadata = {
+            **document_metadata.get(chunk.doc_id, {}),
+            **chunk.metadata,
+            **configured_metadata,
+        }
 
     print(f"Generated {len(chunks)} chunks from {len(docs)} documents")
 

@@ -36,31 +36,31 @@ export const getKnowledgeThreadCitationsUrl = (threadId: string): string =>
 
 export const KNOWLEDGE_GREETING =
   import.meta.env.VITE_KNOWLEDGE_GREETING ??
-  "Welcome to your Knowledge Retrieval Assistant";
+  "你好，我会根据已核验的就业与课程资料回答，并给出来源。";
 
 export const KNOWLEDGE_STARTER_PROMPTS: StartScreenPrompt[] = [
   {
-    label: "Risk Management",
-    prompt: "What are our risk management SLAs?",
+    label: "就业协议",
+    prompt: "就业协议提交前需要检查哪些信息？",
     icon: "sparkle",
   },
   {
-    label: "Products",
-    prompt: "What accounts, lending, and services are available?",
+    label: "实习材料",
+    prompt: "软件工程实习需要准备哪些演示材料？",
     icon: "notebook",
   },
   {
-    label: "Pricing",
-    prompt: "What are the typical fees and approval levels?",
+    label: "面试准备",
+    prompt: "介绍 AI 应用项目时应该讲清哪些内容？",
     icon: "chart",
   },
   {
-    label: "Policies",
-    prompt: "How do onboarding, compliance, and support work?",
+    label: "证据不足",
+    prompt: "如果资料不足或已经过期，你会怎样处理？",
     icon: "notebook",
   },
 ];
 
 export const KNOWLEDGE_COMPOSER_PLACEHOLDER =
   import.meta.env.VITE_KNOWLEDGE_COMPOSER_PLACEHOLDER ??
-  "Ask about your knowledge base";
+  "请输入就业、课程或面试相关问题";

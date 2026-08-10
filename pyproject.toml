@@ -1,12 +1,12 @@
 [project]
-name = "openai-answer-engine"
-version = "0.1.0"
-description = "Config-first knowledge retrieval starter that pairs OpenAI File Search with pluggable retrieval backends."
-authors = [{ name = "OpenAI" }]
+name = "ysu-career-knowledge-agent"
+version = "0.2.0"
+description = "Evidence-first Chinese career and course knowledge agent with source authority and freshness policies."
+authors = [{ name = "OpenAI" }, { name = "busy816" }]
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
-keywords = ["RAG", "retrieval", "openai", "qdrant", "streamlit", "fastapi"]
+keywords = ["RAG", "retrieval", "openai", "qdrant", "career", "fastapi"]
 classifiers = [
   "Programming Language :: Python :: 3",
   "License :: OSI Approved :: MIT License",
@@ -39,9 +39,9 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://openai.com/solutions/blueprints/knowledge-retrieval"
-Repository = "https://github.com/openai/openai-knowledge-retrieval"
-Issues = "https://github.com/openai/openai-knowledge-retrieval/issues"
+Homepage = "https://github.com/busy816/ysu-career-knowledge-agent"
+Repository = "https://github.com/busy816/ysu-career-knowledge-agent"
+Issues = "https://github.com/busy816/ysu-career-knowledge-agent/issues"
 
 [project.scripts]
 rag = "cli.main:app"
@@ -51,6 +51,8 @@ where = ["."]
 
 [tool.ruff]
 line-length = 100
+
+[tool.ruff.lint]
 extend-select = ["W"]
 
 [tool.pyright]

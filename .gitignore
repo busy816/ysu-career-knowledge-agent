@@ -58,15 +58,19 @@ qdrant_data/
 docker-data/
 
 # Local data and temp artifacts (safe to remove or adjust)
-data/
+data/*
 !data/example_data/
 !data/example_data/**
+!data/ysu_demo/
+!data/ysu_demo/**
 tmp/
 artifacts/
 configs/*
 !configs/default.openai.yaml
 !configs/default.qdrant.yaml
+!configs/ysu-career.qdrant.yaml
 
 # Evals
 evals/datasets/*.jsonl
+!evals/datasets/ysu_career_demo.jsonl
 evals/reports/*

@@ -2,17 +2,28 @@ from __future__ import annotations
 
 import os
 from contextvars import ContextVar, Token
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from agents import Agent, ModelSettings, FileSearchTool, function_tool
+from agents import Agent, FileSearchTool, ModelSettings, function_tool
 from chatkit.agents import AgentContext
 from cli.config import load_config
 from openai import OpenAI
 from retrieval.pipeline import retrieve_custom_chunks
 from stores.base import make_store_from_config
 
-client = OpenAI()
+
+@lru_cache(maxsize=1)
+def _get_openai_client() -> OpenAI:
+    """Create the API client only when a tool actually needs it.
+
+    Importing the FastAPI app, listing documents and running citation tests do
+    not require credentials.  Delaying construction keeps those paths usable
+    in local development and CI without weakening runtime authentication.
+    """
+
+    return OpenAI()
 
 # Cache the last chunks retrieved for each thread so the backend can derive
 # citations once the assistant responds.
@@ -92,7 +103,7 @@ def _build_tools() -> List[Any]:
             chunks = retrieve_custom_chunks(
                 cfg=cfg,
                 store=store,
-                client=client,
+                client=_get_openai_client(),
                 query=resolved_query,
             )
             payload_chunks = [

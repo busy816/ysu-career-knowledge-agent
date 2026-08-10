@@ -1,0 +1,83 @@
+project: "ysu-career-knowledge-agent"
+
+env:
+  openai_api_key: ${OPENAI_API_KEY}
+  openai_organization: ${OPENAI_ORG_ID}
+  openai_project: ${OPENAI_PROJECT_ID}
+
+data:
+  paths: ["data/ysu_demo"]
+  include_extensions: [".pdf", ".md", ".txt", ".docx"]
+  exclude_globs: ["**/.git/**", "**/node_modules/**"]
+
+chunking:
+  strategy: "hybrid"
+  target_token_range: [250, 500]
+  overlap_tokens: 60
+  metadata:
+    add:
+      domain: "career_and_course"
+      institution: "Yanshan University demo"
+    derive:
+      headings: true
+      page_numbers: true
+      language: true
+
+embeddings:
+  provider: "openai"
+  model: "text-embedding-3-large"
+  batch_size: 64
+
+vector_store:
+  backend: "custom"
+  custom:
+    kind: "qdrant"
+    qdrant:
+      url: "http://localhost:6333"
+      collection: "ysu_career_demo"
+      distance: "cosine"
+      ef: 128
+      m: 32
+
+query:
+  top_k: 8
+  max_context_tokens: 5000
+  expansion:
+    enabled: false
+  hyde:
+    enabled: false
+  similarity_filter:
+    enabled: true
+    threshold: 0.25
+  rerank:
+    enabled: false
+  citations:
+    include_spans: true
+    max_per_source: 3
+
+career_policy:
+  enabled: true
+  minimum_score: 0.25
+  require_official_for_high_risk: true
+
+synthesis:
+  model: "gpt-5-mini"
+  reasoning_effort: "low"
+  structured_outputs: true
+  system_prompt: |
+    你是燕大就业与课程知识助手。只能依据检索到的资料回答，并为关键结论标出来源。
+    如果资料不足、已经过期或相互冲突，明确说明无法确认并建议查阅学校正式通知。
+    不把演示数据描述为真实学校政策，不替代辅导员、就业部门或法律专业人员。
+
+evals:
+  mode: "user"
+  dataset_path: "evals/datasets/ysu_career_demo.jsonl"
+  thresholds:
+    pass_rate: 0.75
+    grounding_min: 0.8
+  openai_evals:
+    enabled: false
+  retrieval_metrics:
+    top_k: 8
+    compute: ["hit@k", "recall@k", "MRR", "context_precision", "support_coverage"]
+
