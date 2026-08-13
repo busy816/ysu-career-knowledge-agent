@@ -73,4 +73,6 @@ configs/*
 # Evals
 evals/datasets/*.jsonl
 !evals/datasets/ysu_career_demo.jsonl
+!evals/datasets/ab_baseline_demo.jsonl
+!evals/datasets/ab_candidate_demo.jsonl
 evals/reports/*

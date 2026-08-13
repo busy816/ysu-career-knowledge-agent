@@ -4,11 +4,12 @@ import os
 from contextvars import ContextVar, Token
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from agents import Agent, FileSearchTool, ModelSettings, function_tool
 from chatkit.agents import AgentContext
 from cli.config import load_config
+from domain.retrieval_runtime import RetrievalCallGuard, RetrieveArgs
 from openai import OpenAI
 from retrieval.pipeline import retrieve_custom_chunks
 from stores.base import make_store_from_config
@@ -25,12 +26,12 @@ def _get_openai_client() -> OpenAI:
 
     return OpenAI()
 
+
 # Cache the last chunks retrieved for each thread so the backend can derive
 # citations once the assistant responds.
 _RETRIEVAL_CACHE: Dict[str, List[Dict[str, Any]]] = {}
-_THREAD_ID_CTX: ContextVar[Optional[str]] = ContextVar(
-    "assistant_thread_id", default=None
-)
+_RETRIEVAL_GUARD = RetrievalCallGuard()
+_THREAD_ID_CTX: ContextVar[Optional[str]] = ContextVar("assistant_thread_id", default=None)
 
 
 with open(
@@ -49,9 +50,7 @@ def _resolve_cfg_path() -> str:
     return str((project_root / cfg_path).resolve())
 
 
-def record_retrieved_chunks(
-    thread_id: Optional[str], chunks: List[Dict[str, Any]]
-) -> None:
+def record_retrieved_chunks(thread_id: Optional[str], chunks: List[Dict[str, Any]]) -> None:
     if not thread_id or not chunks:
         return
     # Store a shallow copy so downstream consumers can mutate safely.
@@ -65,6 +64,7 @@ def get_last_retrieved_chunks(thread_id: str) -> List[Dict[str, Any]]:
 
 def clear_last_retrieved_chunks(thread_id: str) -> None:
     _RETRIEVAL_CACHE.pop(thread_id, None)
+    _RETRIEVAL_GUARD.clear(thread_id)
 
 
 def set_current_thread(thread_id: Optional[str]) -> Token[Optional[str]]:
@@ -96,15 +96,38 @@ def _build_tools() -> List[Any]:
         store = make_store_from_config(cfg)
 
         @function_tool(name_override="retrieve_context")
-        def _retrieve_tool(query: str) -> Dict[str, Any]:
-            resolved_query = (query or "").strip()
-            if not resolved_query:
-                raise ValueError("retrieve_context tool requires a non-empty query")
+        def _retrieve_tool(
+            query: str,
+            top_k: int = 8,
+            document_type: Literal["policy", "job", "course", "all"] = "all",
+        ) -> Dict[str, Any]:
+            args = RetrieveArgs(
+                query=query,
+                top_k=top_k,
+                document_type=document_type,
+            )
+            thread_id = _THREAD_ID_CTX.get() or "anonymous"
+            decision = _RETRIEVAL_GUARD.check(thread_id, args)
+            if decision.cached_payload is not None:
+                return {
+                    **decision.cached_payload,
+                    "status": "cached_duplicate",
+                    "call_fingerprint": decision.fingerprint,
+                }
+            if not decision.allowed:
+                return {
+                    "chunks": [],
+                    "status": decision.reason,
+                    "call_fingerprint": decision.fingerprint,
+                    "message": "No new evidence was found; ask the user to clarify.",
+                }
             chunks = retrieve_custom_chunks(
                 cfg=cfg,
                 store=store,
                 client=_get_openai_client(),
-                query=resolved_query,
+                query=args.query,
+                top_k_override=args.top_k,
+                document_type=args.document_type,
             )
             payload_chunks = [
                 {
@@ -119,11 +142,23 @@ def _build_tools() -> List[Any]:
                 for chunk in chunks
             ]
             record_retrieved_chunks(_THREAD_ID_CTX.get(), payload_chunks)
-            return {"chunks": payload_chunks}
+            payload = {
+                "chunks": payload_chunks,
+                "status": "ok" if payload_chunks else "no_results",
+                "call_fingerprint": decision.fingerprint,
+            }
+            _RETRIEVAL_GUARD.record(
+                thread_id,
+                decision.fingerprint,
+                payload,
+                empty=not payload_chunks,
+            )
+            return payload
 
         return [_retrieve_tool]
 
     return []
+
 
 model_settings = ModelSettings(
     reasoning_effort="minimal",

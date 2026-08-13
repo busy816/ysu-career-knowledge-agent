@@ -33,4 +33,3 @@ source_authority: untrusted
 """
     metadata = extract_source_metadata(Path("data/guide/notice.md"), text)
     assert metadata["source_authority"] == "reference"
-

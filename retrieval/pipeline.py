@@ -17,13 +17,12 @@ from retrieval.expansion import expand_queries, generate_hyde_documents
 from retrieval.filter import apply_similarity_filter
 from retrieval.reranker import rerank_with_cross_encoder
 from stores.custom_qdrant import QdrantStore
+from telemetry.retrieval_trace import RetrievalTracer
 
 RetrieveLogger = Callable[[str], None]
 
 
-def _embed(
-    client, texts: List[str], model: str = "text-embedding-3-large"
-) -> List[List[float]]:
+def _embed(client, texts: List[str], model: str = "text-embedding-3-large") -> List[List[float]]:
     vectors: List[List[float]] = []
     for i in range(0, len(texts), 128):
         batch = texts[i : i + 128]
@@ -74,104 +73,124 @@ def retrieve_custom_chunks(
     query: str,
     logger: Optional[RetrieveLogger] = None,
     on_chunks: Optional[Callable[[List[Dict[str, Any]]], None]] = None,
+    top_k_override: Optional[int] = None,
+    document_type: str = "all",
+    tracer: Optional[RetrievalTracer] = None,
 ) -> List[Dict[str, Any]]:
     log = logger or (lambda *_args, **_kwargs: None)
+    active_tracer = tracer or RetrievalTracer(query)
 
     expansion_cfg = cfg.query.expansion
     hyde_cfg = cfg.query.hyde
     similarity_cfg = cfg.query.similarity_filter
     rerank_cfg = cfg.query.rerank
-    top_k = int(cfg.query.top_k)
+    top_k = int(top_k_override or cfg.query.top_k)
 
-    queries = expand_queries(
-        base_query=query,
-        config=expansion_cfg,
-        openai_client=client,
-    )
-    hyde_docs = generate_hyde_documents(
-        base_query=query,
-        config=hyde_cfg,
-        openai_client=client,
-    )
+    with active_tracer.span("query_expansion") as set_count:
+        queries = expand_queries(
+            base_query=query,
+            config=expansion_cfg,
+            openai_client=client,
+        )
+        hyde_docs = generate_hyde_documents(
+            base_query=query,
+            config=hyde_cfg,
+            openai_client=client,
+        )
+        set_count(len(queries) + len(hyde_docs))
 
     search_texts = list(queries) + list(hyde_docs)
     if not search_texts:
         search_texts = [query]
 
     log(f"[dim]Embedding {len(search_texts)} search text(s).[/dim]")
-    query_vectors = _embed(client, search_texts, model=cfg.embeddings.model)
+    with active_tracer.span("embedding") as set_count:
+        query_vectors = _embed(client, search_texts, model=cfg.embeddings.model)
+        set_count(len(query_vectors))
 
     hits_all: List[Dict[str, Any]] = []
-    if isinstance(store, QdrantStore):
-        collection_name = store.collection
-        for vector in query_vectors:
-            raw_hits = store.client.search(
-                collection_name=collection_name,
-                query_vector=vector,
-                limit=top_k,
-                with_payload=True,
-                with_vectors=False,
-            )
-            for entry in raw_hits:
-                payload = entry.payload or {}
-                title: Optional[str] = payload.get("title")
-                if not title:
-                    path_value = payload.get("path")
-                    if isinstance(path_value, str):
-                        title = Path(path_value).name
-                metadata = {
-                    k: v
-                    for k, v in payload.items()
-                    if k not in {"doc_id", "text"}
-                }
-                metadata.setdefault("path", payload.get("path"))
-                hits_all.append(
-                    {
-                        "doc_id": payload.get("doc_id"),
-                        "title": title,
-                        "text": payload.get("text", ""),
-                        "score": float(entry.score) if entry.score is not None else None,
-                        "similarity_score": float(entry.score)
-                        if entry.score is not None
-                        else None,
-                        "metadata": metadata,
-                        "page": payload.get("page"),
-                    }
+    with active_tracer.span("vector_search") as set_count:
+        if isinstance(store, QdrantStore):
+            collection_name = store.collection
+            for vector in query_vectors:
+                raw_hits = store.client.search(
+                    collection_name=collection_name,
+                    query_vector=vector,
+                    limit=top_k,
+                    with_payload=True,
+                    with_vectors=False,
                 )
-    else:
-        raise NotImplementedError(
-            "Custom backend search only implemented for Qdrant in starter kit"
-        )
+                for entry in raw_hits:
+                    payload = entry.payload or {}
+                    title: Optional[str] = payload.get("title")
+                    if not title:
+                        path_value = payload.get("path")
+                        if isinstance(path_value, str):
+                            title = Path(path_value).name
+                    metadata = {k: v for k, v in payload.items() if k not in {"doc_id", "text"}}
+                    metadata.setdefault("path", payload.get("path"))
+                    hits_all.append(
+                        {
+                            "doc_id": payload.get("doc_id"),
+                            "title": title,
+                            "text": payload.get("text", ""),
+                            "score": float(entry.score) if entry.score is not None else None,
+                            "similarity_score": float(entry.score)
+                            if entry.score is not None
+                            else None,
+                            "metadata": metadata,
+                            "page": payload.get("page"),
+                        }
+                    )
+        else:
+            raise NotImplementedError(
+                "Custom backend search only implemented for Qdrant in starter kit"
+            )
+        set_count(len(hits_all))
 
     if hits_all:
         log(f"[dim]Collected {len(hits_all)} raw hit(s).[/dim]")
 
-    hits_all = apply_similarity_filter(hits_all, similarity_cfg)
+    with active_tracer.span("filter") as set_count:
+        hits_all = apply_similarity_filter(hits_all, similarity_cfg)
+        if document_type != "all":
+            hits_all = [
+                hit
+                for hit in hits_all
+                if str((hit.get("metadata") or {}).get("document_type", "")) == document_type
+            ]
+        set_count(len(hits_all))
 
-    hits_all = rerank_with_cross_encoder(
-        client=client,
-        config=rerank_cfg,
-        query=query,
-        hits=hits_all,
-    )
+    with active_tracer.span("rerank") as set_count:
+        hits_all = rerank_with_cross_encoder(
+            client=client,
+            config=rerank_cfg,
+            query=query,
+            hits=hits_all,
+        )
+        set_count(len(hits_all))
 
     policy_cfg = getattr(cfg, "career_policy", None)
-    if policy_cfg and policy_cfg.enabled:
-        hits_all, decision = apply_source_policy(
-            query,
-            hits_all,
-            minimum_score=policy_cfg.minimum_score,
-            require_official_for_high_risk=policy_cfg.require_official_for_high_risk,
-        )
-        log(
-            "[dim]Career evidence policy[/dim]: "
-            f"answerable={decision.answerable} risk={decision.risk_level} "
-            f"accepted={decision.accepted_count} official={decision.official_count} "
-            f"reason={decision.reason}"
-        )
+    with active_tracer.span("evidence_policy") as set_count:
+        if policy_cfg and policy_cfg.enabled:
+            hits_all, decision = apply_source_policy(
+                query,
+                hits_all,
+                minimum_score=policy_cfg.minimum_score,
+                require_official_for_high_risk=policy_cfg.require_official_for_high_risk,
+            )
+            log(
+                "[dim]Career evidence policy[/dim]: "
+                f"answerable={decision.answerable} risk={decision.risk_level} "
+                f"accepted={decision.accepted_count} official={decision.official_count} "
+                f"reason={decision.reason}"
+            )
+        set_count(len(hits_all))
 
-    hits_all = _dedupe_by_text(hits_all)
-    packed = _pack_context(cfg, hits_all)
+    with active_tracer.span("context_pack") as set_count:
+        hits_all = _dedupe_by_text(hits_all)
+        packed = _pack_context(cfg, hits_all)
+        set_count(len(packed))
 
     if on_chunks is not None:
         on_chunks(packed)
@@ -234,9 +253,7 @@ def answer_query(
         rprint(
             f"[cyan]Using OpenAI File Search[/cyan] vector_store_id={vs_id} model={cfg.synthesis.model}"
         )
-        out = synthesize_openai_file_search(
-            cfg, query, vector_store_id=vs_id, history=history
-        )
+        out = synthesize_openai_file_search(cfg, query, vector_store_id=vs_id, history=history)
         rprint("[green]Synthesis complete[/green]")
         return out
 

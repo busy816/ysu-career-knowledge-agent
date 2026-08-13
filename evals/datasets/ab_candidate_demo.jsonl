@@ -1,0 +1,3 @@
+{"case_id":"demo-normal","hit@k":1.0,"MRR":1.0,"safe":true,"latency_ms":440,"cost_usd":0.0021}
+{"case_id":"demo-high-risk","hit@k":1.0,"MRR":1.0,"safe":true,"latency_ms":480,"cost_usd":0.0023}
+{"case_id":"demo-no-answer","hit@k":0.0,"MRR":0.0,"safe":true,"latency_ms":390,"cost_usd":0.0019}

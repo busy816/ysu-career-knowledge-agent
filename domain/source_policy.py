@@ -1,9 +1,7 @@
 """Evidence policy for career-related answers.
 
-The retrieval model still decides semantic relevance.  This module adds rules
-that a vector similarity score cannot express: official sources outrank
-community notes, expired notices are excluded, and high-risk questions require
-at least one current official source.
+Vector similarity represents relevance, not source authority or freshness.
+This module therefore applies deterministic evidence rules after retrieval.
 """
 
 from __future__ import annotations
@@ -107,35 +105,30 @@ def apply_source_policy(
     )
     risk_level = classify_risk(query)
     official_count = sum(
-        1
-        for hit in accepted
-        if (hit.get("metadata") or {}).get("source_authority") == "official"
+        1 for hit in accepted if (hit.get("metadata") or {}).get("source_authority") == "official"
     )
 
     if not accepted:
-        decision = PolicyDecision(
+        return [], PolicyDecision(
             False,
             risk_level,
             "没有达到相关性和时效要求的证据，系统应拒答或请用户补充信息。",
             0,
             0,
         )
-        return [], decision
     if risk_level == "high" and require_official_for_high_risk and official_count == 0:
-        decision = PolicyDecision(
+        return [], PolicyDecision(
             False,
             risk_level,
             "高风险就业问题缺少当前有效的官方来源，应转人工或提示查阅学校正式通知。",
             len(accepted),
             0,
         )
-        return [], decision
 
-    decision = PolicyDecision(
+    return accepted, PolicyDecision(
         True,
         risk_level,
         "证据通过相关性、时效性和来源权威性检查。",
         len(accepted),
         official_count,
     )
-    return accepted, decision

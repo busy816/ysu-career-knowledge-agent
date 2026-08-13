@@ -23,7 +23,6 @@ def test_high_risk_question_requires_current_official_source() -> None:
         [_hit("department")],
         today=date(2026, 8, 10),
     )
-
     assert hits == []
     assert decision.answerable is False
     assert decision.risk_level == "high"
@@ -35,7 +34,6 @@ def test_expired_source_is_removed() -> None:
         [_hit("official", expires_at="2025-12-31")],
         today=date(2026, 8, 10),
     )
-
     assert hits == []
     assert decision.answerable is False
 
@@ -46,7 +44,6 @@ def test_official_source_allows_high_risk_answer() -> None:
         [_hit("official", effective_date="2026-01-01", expires_at="2027-12-31")],
         today=date(2026, 8, 10),
     )
-
     assert len(hits) == 1
     assert decision.answerable is True
     assert decision.official_count == 1
@@ -60,7 +57,5 @@ def test_low_score_source_is_rejected() -> None:
         minimum_score=0.25,
         today=date(2026, 8, 10),
     )
-
     assert hits == []
     assert decision.answerable is False
-
