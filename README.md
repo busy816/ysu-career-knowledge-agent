@@ -2,384 +2,154 @@
 
 ![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.111+-009688.svg)
+![CI](https://github.com/busy816/ysu-career-knowledge-agent/actions/workflows/ci.yml/badge.svg)
 ![MIT License](https://img.shields.io/badge/license-MIT-green.svg)
 
-面向高校就业与课程资料的证据优先 RAG 应用。项目在 OpenAI Knowledge Retrieval
-starter kit 的基础上进行二次开发，增加中文业务配置、来源权威性分级、资料生效/失效
-检查、高风险问题官方来源门槛、中文界面和对应自动测试。
+面向高校就业与课程资料的证据优先 RAG 作品集项目。它基于 OpenAI Knowledge Retrieval
+starter kit 二次开发，重点不是“让模型说得像真的”，而是让系统能解释：检索了什么、来源是否
+有效、为什么可以回答、为什么应该拒答，以及新版本是否真的优于旧版本。
 
-> `data/ysu_demo` 全部是虚构演示数据，不代表燕山大学真实政策或流程。接入真实资料时
-> 必须保留来源链接、生效日期和失效日期，并遵守公开授权与隐私要求。
+> `data/ysu_demo` 全部是虚构演示数据，不代表燕山大学真实政策或流程。真实部署必须获得资料
+> 授权并补充身份、权限、隐私、审计和人工升级机制。
 
-## 本项目的原创改动
+## 我完成的二次开发
 
-- **来源策略**：将资料分为 `official / department / reference / community`，避免仅凭向量
-  相似度把学生分享排在正式通知之前。
-- **时效检查**：解析 Markdown front matter 中的 `effective_date` 与 `expires_at`，过期或
-  尚未生效的资料不会进入回答上下文。
-- **高风险拒答**：就业协议、解约、档案等问题必须至少检索到一条当前有效的官方来源，
-  否则返回空证据，由上层提示人工确认。
-- **可解释排序**：保留检索分数，并结合来源权威度生成 `policy_score`，方便审计与测试。
-- **场景化体验**：提供燕大生涯智库中文界面、演示问题和本地 Qdrant 配置。
-- **自动测试**：覆盖风险分类、过期来源、官方来源门槛、元数据解析和配置加载。
+### 领域证据策略
 
-核心新增代码位于 `domain/source_policy.py`、`ingestion/source_metadata.py` 和
-`configs/ysu-career.qdrant.yaml`。
+- 来源分为 `official / department / reference / community`，语义相关性相同时优先可信来源。
+- 解析资料的 `effective_date` 与 `expires_at`，排除未生效或已过期内容。
+- 就业协议、解约、档案等高风险问题必须包含当前有效的官方证据，否则拒绝生成确定结论。
+- 使用 `policy_score = 0.75 × retrieval_score + 0.25 × authority_weight` 给出可解释排序基线。
 
-## 架构与一次查询的流程
+### Agent 运行时防护
+
+- `RetrieveArgs` 使用 Pydantic 限制查询长度、`top_k` 和文档类型；Schema 合法之后仍需服务端授权。
+- 对 `query + top_k + document_type` 生成动作指纹；完全相同的工具调用直接复用缓存结果。
+- 同一线程连续两次空召回后打开熔断器，停止盲目检索并要求用户澄清。
+- Trace 记录阶段、耗时、数量、状态和查询哈希，不记录用户原始问题或异常明文。
+
+### 评测与发布门禁
+
+- 离线 A/B 工具比较 Hit@K、MRR、安全通过率、P95 延迟和平均成本。
+- 质量或安全退化时拒绝发布；延迟超过 1.25 倍或成本超过 1.20 倍也会拒绝。
+- 演示评测集只验证格式和链路，不宣称真实准确率或学校规模效果。
+
+## 查询链路
 
 ```mermaid
 flowchart LR
-    A[Markdown / PDF / DOCX] --> B[解析来源与有效期]
-    B --> C[混合分块与向量化]
-    C --> D[(Qdrant)]
-    Q[用户问题] --> E[向量检索]
-    D --> E
-    E --> F[相似度过滤]
-    F --> G[来源权威性与时效策略]
-    G --> H{高风险问题有有效官方来源?}
-    H -- 是 --> I[带引用生成答案]
-    H -- 否 --> J[拒绝给出确定结论并建议人工确认]
+    A["用户问题"] --> B["Pydantic 参数校验"]
+    B --> C{"重复调用或连续空召回?"}
+    C -- "是" --> D["缓存结果或要求澄清"]
+    C -- "否" --> E["查询扩展 / Embedding"]
+    E --> F["Qdrant 召回"]
+    F --> G["过滤 / 可选 Rerank"]
+    G --> H["来源权威与时效策略"]
+    H --> I{"高风险问题有有效官方来源?"}
+    I -- "否" --> J["拒答并建议人工确认"]
+    I -- "是" --> K["上下文打包与带来源回答"]
+    E -. "隐私安全 Trace" .-> L["阶段耗时 / 数量 / 状态"]
+    F -.-> L
+    H -.-> L
 ```
 
-这里没有为了“显得复杂”而强行加入多 Agent。这个场景的主链路是确定的摄取、检索、过滤、
-生成流程，普通管道更容易测试和解释；当以后确实需要多个可中断步骤、人工审批或复杂状态恢复时，
-再引入 LangGraph 等工作流框架。
+当前仍是受控的单 Agent + 确定性 RAG Pipeline。没有为了堆栈强行加入 LangGraph、MCP 或
+Multi-Agent；采用这些能力的明确触发条件见 [生产化路线图](docs/PRODUCTION_ROADMAP.md)。
 
 ## 可复现验证
 
-| 检查项 | 命令 | 当前结果 |
+| 检查 | 命令 | 当前结果 |
 | --- | --- | --- |
-| 领域策略与配置 | `pytest -q tests` | 10 passed |
-| 后端引用处理 | `pytest -q app/backend/tests` | 2 passed |
+| 核心策略、运行时、Trace、评测 | `pytest -q tests` | 19 passed |
+| FastAPI/ChatKit 引用处理 | `pytest -q app/backend/tests` | 2 passed |
+| Python 导入和错误检查 | `ruff check --select F,I ...` | passed |
 | 前端静态检查 | `npm run lint` | passed |
 | 前端生产构建 | `npm run build` | passed |
-| 前端依赖审计 | `npm audit` | 0 vulnerabilities |
+| 前端依赖审计 | `npm audit --audit-level=high` | 0 vulnerabilities |
 
-GitHub Actions 会在每次提交与 Pull Request 上重复执行这些检查。演示评测集位于
-`evals/datasets/ysu_career_demo.jsonl`；它用于验证数据格式和评测链路，不等同于真实业务效果。
+GitHub Actions 会在每次 push 和 Pull Request 上重复运行核心、后端和前端三个 job。
 
-## 燕大演示配置快速开始
+## 本地运行
 
 ```powershell
 py -3.11 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -e ".[dev]"
+
 $env:RAG_CONFIG="configs/ysu-career.qdrant.yaml"
 $env:OPENAI_API_KEY="你的 API Key"
+
 docker compose -f docker/docker-compose.qdrant.yaml up -d
 rag ingest --config configs/ysu-career.qdrant.yaml
 uvicorn app.backend.app.main:app --reload
 ```
 
-前端在 `app/frontend` 目录执行 `npm ci` 与 `npm run dev`，然后访问
-<http://localhost:5172>。运行领域测试：`pytest -q tests`。
+前端：
+
+```powershell
+cd app/frontend
+npm ci
+npm run dev
+```
+
+打开 <http://localhost:5172>。API Key 只能放在环境变量或密钥服务中，不能提交到 GitHub。
+
+## 离线比较两个 Agent 版本
+
+每行 JSON 至少包含以下字段：
+
+```json
+{"case_id":"case-1","hit@k":1.0,"MRR":0.5,"safe":true,"latency_ms":420,"cost_usd":0.0021}
+```
+
+比较命令：
+
+```powershell
+python -m evals.compare baseline.jsonl candidate.jsonl --output comparison.json
+```
+
+返回码 `0` 表示候选版本通过，`2` 表示至少一个门禁失败。工具不调用模型，因此可以在 CI 中对
+已生成的评测记录做确定性检查。
+
+仓库中的 `ab_baseline_demo.jsonl` 和 `ab_candidate_demo.jsonl` 是虚构的 CI 演示记录，只用于
+证明门禁逻辑可以运行，不代表真实模型效果。
+
+## 代码导航
+
+- `domain/source_policy.py`：来源权威、时效和高风险证据门槛。
+- `domain/retrieval_runtime.py`：工具参数、动作指纹、重复调用和空召回熔断。
+- `telemetry/retrieval_trace.py`：不记录原始问题的结构化阶段 Trace。
+- `retrieval/pipeline.py`：查询扩展、向量召回、过滤、Rerank、证据策略和上下文打包。
+- `ingestion/source_metadata.py`：资料 front matter 元数据解析。
+- `evals/compare.py`：质量、安全、延迟和成本 A/B 门禁。
+- `app/backend/`：FastAPI + ChatKit 后端。
+- `app/frontend/`：React/Vite 中文界面。
+- `tests/`：无需真实 API Key 的确定性回归测试。
+- `docs/INTERVIEW_GUIDE.md`：项目面试问题与真实性边界。
+- `docs/PRODUCTION_ROADMAP.md`：从原型继续推进的优先级和采用框架的条件。
+
+## 当前限制
+
+- `MemoryStore` 和检索调用缓存都位于进程内，不是 durable execution。
+- 公共资料为虚构演示内容，不能证明真实业务准确率。
+- 引用仍保留上游的模糊匹配回退；生产版应使用稳定 `doc_id/chunk_id/page/span`。
+- 没有外部写工具、人工审批、MCP、Multi-Agent 或一百万用户容量证明。
+- Trace 当前是本地结构化日志原语，尚未接入持久化观测后端。
 
 ## 上游项目与许可证
 
 本项目基于 [openai/openai-knowledge-retrieval](https://github.com/openai/openai-knowledge-retrieval)
-修改，保留原 MIT License 与版权声明。原项目提供可插拔摄取、OpenAI File Search/Qdrant、
-ChatKit 和评测骨架；上述“原创改动”由本项目新增。更完整的上游使用说明保留在下文。
+修改，保留原 MIT License 与版权声明。上游提供摄取、OpenAI File Search/Qdrant、ChatKit 和
+评测骨架；本 README 中列出的领域证据策略、运行时防护、YSU 演示配置、中文体验、A/B 门禁和
+对应测试属于本仓库的二次开发内容。
 
-![Knowledge retrieval UI preview](docs/ui-preview.svg)
+## 面试时应该怎样描述
 
-## Quickstart
+可以说：
 
-Launch a working knowledge retrieval app in a few commands:
+> 我完成了一个证据优先的高校知识 Agent 原型，并把来源时效、官方证据门槛、检索工具参数校验、
+> 重复调用防护、隐私安全 Trace 和离线 A/B 门禁做成了可测试代码。
 
-```bash
-# 1. Backend environment
-python3 -m venv .venv
-source .venv/bin/activate
-make dev                # or: make install
+不要说：
 
-# 2. Credentials
-cp .env.example .env
-echo "OPENAI_API_KEY=sk-..." >> .env
-
-# 3. Update configuration
-# Edit the configuration in configs/default.openai.yaml to point to your documents.
-
-# 4. Ingest corpus
-make ingest
-
-# 5. Run backend + frontend (in separate terminals)
-make run-app-backend
-
-# 6. Run frontend (in another terminal)
-make run-app-frontend
-
-# 7. Open <http://localhost:5172> to chat with the assistant. All answers are grounded with citations that link back to the ingested documents.
-
-# 8. Evals: Generate synthetic data for evaluation and upload to OpenAI Evals
-make eval
-```
-
-## Features
-
-- **YAML-first configuration** – define ingestion, retrieval, and synthesis behavior without editing
-  code.
-- **Multiple vector stores** – ship with OpenAI File Search or go custom with a local Qdrant DB.
-- **Typed pipelines** – ingestion, retrieval, and synthesis flows built with Pydantic models and
-  Typer/FastAPI services.
-- **ChatKit UI** – Leverage Chatkit components for interacting with the knowledge base.
-- **Evaluation harness** – Generate synthetic data and run evals with OpenAI Evals or local grading.
-
-## Repository Structure
-
-- `cli/` – Typer CLI (`rag`) entrypoint and config parsing.
-- `ingestion/` – loaders, chunkers, preprocessors, and orchestrated pipelines.
-- `retrieval/` – query expansion, filtering, reranking, and response assembly.
-- `stores/` – adapters for OpenAI File Search and custom vector stores (Qdrant example included).
-- `app/backend/` – FastAPI application that powers the chat API.
-- `app/frontend/` – Vite + React UI using Tailwind CSS and ChatKit components.
-- `configs/` – starter default YAMLs you can copy and customize.
-- `evals/` – evaluation harness, dataset generation, and reporters.
-- `templates/` – additional templates for different vector stores, chunking strategies, and retrieval methods.
-- `prompts/` – prompts for the different aspects of the knowledge retrieval workflow (query, expansion, reranking, local judging, etc.)
-
-## Pipeline Setup
-To do a more custom implementation beyond the quickstart, you can follow the steps below.
-
-### 1. Prerequisites
-
-- Python 3.10 or later
-- Node.js 18.18 or later (for the optional web UI)
-- An OpenAI API key (`OPENAI_API_KEY`) with access to File Search and Evals
-
-### 2. Install backend dependencies
-
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-make dev  # or: make install
-```
-
-### 3. Configure credentials
-
-Copy `.env.example` to `.env` and fill in the values that apply to your environment. At minimum set
-`OPENAI_API_KEY`. Optional variables:
-
-```bash
-OPENAI_ORG_ID=...
-OPENAI_PROJECT_ID=...
-VECTOR_STORE_ID=vs_...
-```
-
-### 4. Create a configuration
-
-Use the CLI to copy a YAML config template into `configs/` (replace `my` with a project name):
-
-```bash
-rag init --template openai > configs/my.openai.yaml
-```
-
-Templates include `openai` and `custom-qdrant`, along with different options for chunking data. Adjust `data.paths` to point at the documents you
-want to ingest. Example datasets live in `data/example_data/`.
-
-Add your config to the `RAG_CONFIG` environment variable.
-
-### 5. (Optional) Spin up your qdrant vector store in docker
-
-```bash
-make qdrant-up
-```
-
-This will start a local Qdrant instance on port 6333.
-
-### 6. Ingest your knowledge base
-
-```bash
-rag ingest --config configs/my.openai.yaml
-```
-
-The CLI will create or reuse a vector store, upload documents, and print the resulting
-`vector_store_id`. Persist that value in your `.env`.
-
-Optional: set `RAG_SKIP_PREFLIGHT=1` to skip preflight de-dupe listings when your org
-has a large number of files. This starts uploads immediately, but can allow duplicate
-uploads because de-dupe is bypassed.
-
-### 7. Launch the experience
-
-Start the FastAPI backend (reads `RAG_CONFIG`, defaulting to `configs/default.openai.yaml`):
-
-```bash
-make run-app-backend
-```
-
-Start the web UI in another terminal:
-
-```bash
-make run-app-frontend
-```
-
-The UI runs at <http://localhost:5172> by default and communicates with the backend at
-<http://localhost:8000>.
-
-### 8. Evaluate retrieval quality
-
-```bash
-rag eval --config configs/my.openai.yaml
-```
-
-The harness can either use an existing dataset (`evals.mode: user`) or synthesize one (`evals.mode: auto`)
-When `evals.openai_evals.enabled: true`, results are mirrored to the OpenAI Evals dashboard.
-
-## Configuration & Customization
-
-Every aspect of the pipeline is driven by YAML. Use `rag init --template <name>` to scaffold a
-config, then customize the sections described below.
-
-### Templates
-
-- `openai` – Default template backed by OpenAI File Search. Works out of the box with the supplied
-  example dataset.
-- `custom-qdrant` – Connects to a locally hosted Qdrant instance. Pair with `make qdrant-up` to start
-  Docker services automatically.
-
-Add `--chunking <strategy>` when scaffolding to pick a predefined chunking approach (see next
-section).
-
-### Chunking strategies
-
-Chunking is controlled under `chunking` in the config:
-
-- `recursive` – Recursively backs off from headings to paragraphs, sentences, then tokens to hit the
-  target window.
-- `heading` – Uses heading hierarchy (`#`, ALL CAPS, numbered headings) to keep coherent sections.
-- `hybrid` – Falls back to recursive when headings are missing (default).
-- `xml_aware` – Purpose-built for XML manuals; splits on semantic tags and converts tables to
-  Markdown.
-- `custom` – Load a custom chunker via `custom_chunker.{module_path,class_name,init_args}`.
-
-Common parameters:
-
-- `target_token_range: [min, max]` – Token window to aim for before chunking stops.
-- `overlap_tokens` – Overlap between adjacent chunks to maintain context.
-- `rules` – Strategy-specific options (heading detection hints, XML tag boundaries, etc.).
-
-### Vector store configuration
-
-Select your store with `vector_store.backend`:
-
-- `openai_file_search` – Managed vector store that handles uploads, dedupe, and metadata. Configure:
-  - `vector_store_name`
-  - `vector_store_id` (reuse an existing store instead of creating a new one)
-  - `expiry_days`, `chunking.max_chunk_size_tokens`, `chunking.chunk_overlap_tokens`
-- `custom` – Bring your own implementation. The included Qdrant adapter is enabled with:
-
-  ```yaml
-  vector_store:
-    backend: custom
-    custom:
-      kind: qdrant
-      qdrant:
-        url: http://localhost:6333
-        collection: my_collection
-        distance: cosine
-        ef: 64
-        m: 32
-  ```
-
-You can reference your own module by setting `custom.kind: plugin` and providing
-`plugin.{module_path,class_name,init_args}`. This will allow you to supply any vector db of your choice.
-
-### Retrieval pipeline
-
-Four optional stages live under `query`:
-
-- `query.expansion.enabled` – Uses an LLM to generate alternate phrasings. Configure `model`,
-  `prompt_path`, `variants`, and `style`.
-- `query.hyde.enabled` – Adds HyDE (Hypothetical Document Embeddings); an LLM writes a synthetic
-  passage that is embedded alongside the query.
-- `query.similarity_filter.enabled` – Drop results below a similarity `threshold` before reranking.
-- `query.rerank.enabled` – Apply an LLM cross-encoder reranker; configure `model`, `prompt_path`,
-  `max_candidates`, and `score_threshold`.
-
-Prompts live under `prompts/expansion/`, `prompts/hyde/`, and `prompts/rerank/`. Edit those files to
-change the guidance without touching code.
-
-### Response synthesis
-
-Under `synthesis` you can set:
-
-- `model` – Response model (e.g., `gpt-4o-mini`, `o4-mini-high`, etc.).
-- `system_prompt` – Inline string or a path to a prompt file (default lives at
-  `prompts/system/assistant.md`).
-- `structured_outputs` – Enable schema-based responses.
-- `reasoning_effort` – Hint the model on effort (`low`, `medium`, `high`).
-
-### Environment fallbacks
-
-Use the `env` block to specify default values for credentials such as `OPENAI_API_KEY`,
-`OPENAI_PROJECT_ID`, `VECTOR_STORE_ID`, etc. Actual environment variables override these when set.
-
-## Frontend UI
-
-The UI is built with Vite, React 19, Tailwind CSS, and `@openai/chatkit-react`. Helpful commands:
-
-```bash
-npm run dev      # start dev server with hot reload
-npm run build    # create production bundle
-npm run preview  # preview the production build locally
-npm run lint     # eslint + typescript checks
-```
-
-
-## Evaluations & OpenAI Evals
-
-The evaluation harness supports both local grading and hosted OpenAI Evals.
-
-### Auto-generated datasets
-
-Set `evals.mode: auto` to synthesize evaluation data from your corpus. The harness:
-
-1. Samples ingested chunks.
-2. Asks an LLM to create realistic user questions.
-3. Stores the dataset under `evals/datasets/` (JSONL format).
-
-Re-run the command to expand coverage or refresh stale questions.
-
-### Curated datasets
-
-Switch to `evals.mode: user` and provide `evals.dataset_path`. Each JSONL record should include:
-
-- `id` – unique identifier.
-- `question` – the user query.
-- `citation_text` – supporting passage used for groundedness.
-- `correct_answer`: ideal answer used for EM/F1 scoring (required)
-- Metadata (e.g., `source_id`, `page`, `char_start`, `char_end`, `difficulty`, `tags`).
-
-See `evals/datasets/schema.py` for the full schema; the CLI validates these fields before each run and canonicalizes answers internally for consistent scoring.
-
-### Mirroring to OpenAI Evals
-
-Keep `evals.openai_evals.enabled: true` to sync local runs to the hosted platform. Configure:
-
-- `graders` – choose groundedness, relevance, or custom rubrics.
-- `run_name` – friendly label for dashboards.
-- `organization_id` / `project_id` – override defaults when needed.
-
-Results are printed locally and reports are written to `evals/reports/` (Markdown, HTML, and any OpenAI Evals link stubs).
-
-## Contributing
-
-We welcome community contributions! Please read [`CONTRIBUTING.md`](CONTRIBUTING.md) for guidance on
-how to file issues, propose changes, and follow our coding standards.
-
-## Security
-
-If you believe you have discovered a vulnerability, please refer to [`SECURITY.md`](SECURITY.md) for
-responsible disclosure instructions. Do not open a public issue for security reports.
-
-## License
-
-This project is licensed under the [MIT License](LICENSE).
-
-## Acknowledgements
-
-- [FastAPI](https://fastapi.tiangolo.com/) for the backend framework.
-- [ChatKit](https://github.com/openai/chatgpt-retrieval-plugin) components for the chat UI.
-- [Lucide](https://lucide.dev/) icons (MIT licensed).
-- [Tailwind CSS](https://tailwindcss.com/) utilities for styling.
+> 已服务全校、已经生产部署、实现了长期记忆、LangGraph、MCP、Multi-Agent 或验证过百万用户。

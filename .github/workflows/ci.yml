@@ -21,10 +21,18 @@ jobs:
         run: pip install -e ".[dev]"
       - name: Run domain and configuration tests
         run: pytest -q tests
+      - name: Exercise the offline Agent A/B release gate
+        run: >-
+          python -m evals.compare
+          evals/datasets/ab_baseline_demo.jsonl
+          evals/datasets/ab_candidate_demo.jsonl
       - name: Check Python style
         # The upstream repository predates several Ruff modernization rules.
         # Keep this PR scoped to correctness and import hygiene for touched modules.
-        run: ruff check --select F,I domain ingestion/source_metadata.py cli/config.py tests
+        run: >-
+          ruff check --select F,I domain telemetry/retrieval_trace.py
+          evals/compare.py retrieval/pipeline.py ingestion/source_metadata.py
+          cli/config.py tests
 
   backend-tests:
     runs-on: ubuntu-latest
